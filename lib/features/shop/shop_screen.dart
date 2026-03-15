@@ -4,11 +4,14 @@ import '../../core/theme/app_colors.dart';
 import '../../core/models/shop_item.dart';
 import '../../core/providers/app_providers.dart';
 import '../../shared/widgets/character_display.dart';
+import '../../shared/widgets/outfit_painter.dart';
+import '../../core/providers/character_provider.dart';
+import '../../core/providers/coin_provider.dart';
 
 class ShopScreen extends ConsumerWidget {
   const ShopScreen({super.key});
 
-  static const _categories = ['Skins', 'Hats', 'Faces', 'Pets', 'Auras'];
+  static const _categories = ['Outfits', 'Accessories', 'Skins', 'Hats', 'Pets', 'Auras'];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,7 +39,10 @@ class ShopScreen extends ConsumerWidget {
                                 color: AppColors.textPrimary,
                                 fontSize: 28,
                                 fontWeight: FontWeight.w700)),
-                        _CoinBadge(coins: userState.zenCoins),
+                        Consumer(builder: (_, ref, __) {
+                          final coins = ref.watch(userDataProvider).whenOrNull(data: (d) => d.zenCoins) ?? 0;
+                          return _CoinBadge(coins: coins);
+                        }),
                       ],
                     ),
                     const SizedBox(height: 20),
@@ -103,70 +109,54 @@ class ShopScreen extends ConsumerWidget {
             ),
 
             // ── Items Grid ───────────────────────────────────────────────
-            filteredAsync.when(
-              loading: () => SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    (_, i) => _ItemCardSkeleton(),
-                    childCount: 6,
-                  ),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    childAspectRatio: 0.72,
-                  ),
-                ),
-              ),
-              error: (_, __) => SliverToBoxAdapter(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(40),
-                    child: Column(
-                      children: [
-                        const Icon(Icons.store_rounded,
-                            color: AppColors.textTertiary, size: 48),
-                        const SizedBox(height: 12),
-                        const Text('Could not load items',
-                            style: TextStyle(
-                                color: AppColors.textSecondary)),
-                      ],
+            if (category == 'Outfits')
+              const _OutfitGrid()
+            else if (category == 'Accessories')
+              const _AccessoryGrid()
+            else
+              filteredAsync.when(
+                loading: () => SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: SliverGrid(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => _ItemCardSkeleton(),
+                      childCount: 6,
+                    ),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.72,
                     ),
                   ),
                 ),
+                error: (_, __) => const SliverToBoxAdapter(
+                  child: Center(child: Padding(
+                    padding: EdgeInsets.all(40),
+                    child: Column(children: [
+                      Icon(Icons.store_rounded, color: AppColors.textTertiary, size: 48),
+                      SizedBox(height: 12),
+                      Text('Could not load items', style: TextStyle(color: AppColors.textSecondary)),
+                    ]),
+                  )),
+                ),
+                data: (items) => items.isEmpty
+                    ? const SliverToBoxAdapter(
+                        child: Center(child: Padding(
+                          padding: EdgeInsets.all(40),
+                          child: Text('No items in this category yet', style: TextStyle(color: AppColors.textSecondary)),
+                        )),
+                      )
+                    : SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        sliver: SliverGrid(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) => _ItemCard(item: items[i]),
+                            childCount: items.length,
+                          ),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.72,
+                          ),
+                        ),
+                      ),
               ),
-              data: (items) => items.isEmpty
-                  ? SliverToBoxAdapter(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(40),
-                          child: Text(
-                              'No items in this category yet',
-                              style: const TextStyle(
-                                  color: AppColors.textSecondary)),
-                        ),
-                      ),
-                    )
-                  : SliverPadding(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 20),
-                      sliver: SliverGrid(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, i) => _ItemCard(item: items[i]),
-                          childCount: items.length,
-                        ),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          crossAxisSpacing: 10,
-                          mainAxisSpacing: 10,
-                          childAspectRatio: 0.72,
-                        ),
-                      ),
-                    ),
-            ),
 
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
@@ -227,7 +217,7 @@ class _CharacterPreview extends StatelessWidget {
       child: Row(
         children: [
           const CharacterDisplay(
-              type: 'hana', level: 3, hunger: 75, size: 90),
+              type: 'hana', level: 1, hunger: 80, size: 90),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -536,6 +526,224 @@ class _ActionButton extends ConsumerWidget {
       ),
     );
   }
+}
+
+// ─── Outfit Grid ─────────────────────────────────────────────────────────────
+
+class _OutfitGrid extends ConsumerWidget {
+  const _OutfitGrid();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(selectedOutfitProvider);
+    final owned    = ref.watch(ownedOutfitsProvider);
+    final coins    = ref.watch(userDataProvider).whenOrNull(data: (d) => d.zenCoins) ?? 0;
+
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      sliver: SliverGrid(
+        delegate: SliverChildBuilderDelegate((ctx, i) {
+          final o = kOutfits[i];
+          final isSel    = selected == o.id;
+          final isOwned  = owned.contains(o.id);
+          final price    = kOutfitPrices[o.id] ?? 0;
+          final canAfford = coins >= price;
+          return GestureDetector(
+            onTap: () {
+              if (isOwned) {
+                ref.read(selectedOutfitProvider.notifier).select(isSel ? null : o.id);
+              } else {
+                _showPurchaseDialog(context, ref,
+                  name: o.name, emoji: o.emoji, price: price,
+                  canAfford: canAfford, coins: coins,
+                  onBuy: () {
+                    ref.read(ownedOutfitsProvider.notifier).add(o.id);
+                    ref.read(userDataProvider.notifier).spendCoins(price);
+                    ref.read(selectedOutfitProvider.notifier).select(o.id);
+                  });
+              }
+            },
+            child: _ItemTile(
+              preview: OutfitAura(outfitId: o.id, size: 60),
+              name: o.name, color: o.colors[0],
+              isSelected: isSel, isOwned: isOwned,
+              price: price, canAfford: canAfford,
+            ),
+          );
+        }, childCount: kOutfits.length),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.68),
+      ),
+    );
+  }
+}
+
+// ─── Accessory Grid ───────────────────────────────────────────────────────────
+
+class _AccessoryGrid extends ConsumerWidget {
+  const _AccessoryGrid();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(selectedAccessoryProvider);
+    final owned    = ref.watch(ownedAccessoriesProvider);
+    final coins    = ref.watch(userDataProvider).whenOrNull(data: (d) => d.zenCoins) ?? 0;
+
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      sliver: SliverGrid(
+        delegate: SliverChildBuilderDelegate((ctx, i) {
+          final a = kAccessories[i];
+          final isSel    = selected == a.id;
+          final isOwned  = owned.contains(a.id);
+          final price    = kAccessoryPrices[a.id] ?? 0;
+          final canAfford = coins >= price;
+          return GestureDetector(
+            onTap: () {
+              if (isOwned) {
+                ref.read(selectedAccessoryProvider.notifier).select(isSel ? null : a.id);
+              } else {
+                _showPurchaseDialog(context, ref,
+                  name: a.name, emoji: a.emoji, price: price,
+                  canAfford: canAfford, coins: coins,
+                  onBuy: () {
+                    ref.read(ownedAccessoriesProvider.notifier).add(a.id);
+                    ref.read(userDataProvider.notifier).spendCoins(price);
+                    ref.read(selectedAccessoryProvider.notifier).select(a.id);
+                  });
+              }
+            },
+            child: _ItemTile(
+              preview: Container(
+                width: 56, height: 56,
+                decoration: BoxDecoration(shape: BoxShape.circle,
+                  color: a.color.withOpacity(0.15),
+                  border: Border.all(color: a.color.withOpacity(0.4))),
+                child: Center(child: Text(a.emoji, style: const TextStyle(fontSize: 26))),
+              ),
+              name: a.name, color: a.color,
+              isSelected: isSel, isOwned: isOwned,
+              price: price, canAfford: canAfford,
+            ),
+          );
+        }, childCount: kAccessories.length),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.68),
+      ),
+    );
+  }
+}
+
+// ─── Shared Item Tile ─────────────────────────────────────────────────────────
+
+class _ItemTile extends StatelessWidget {
+  final Widget preview;
+  final String name;
+  final Color color;
+  final bool isSelected, isOwned, canAfford;
+  final int price;
+  const _ItemTile({required this.preview, required this.name, required this.color,
+    required this.isSelected, required this.isOwned, required this.price, required this.canAfford});
+
+  @override
+  Widget build(BuildContext context) {
+    final isFree = price == 0;
+    return Container(
+      decoration: BoxDecoration(
+        color: isSelected ? color.withOpacity(0.15) : AppColors.surface2,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: isSelected ? color : AppColors.border, width: isSelected ? 2 : 1),
+      ),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        SizedBox(width: 60, height: 60, child: preview),
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(name, style: TextStyle(
+            color: isSelected ? color : AppColors.textPrimary, fontSize: 10, fontWeight: FontWeight.w600),
+            textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ),
+        const SizedBox(height: 5),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: isOwned
+              ? (isSelected ? color.withOpacity(0.2) : AppColors.surface3)
+              : (canAfford ? AppColors.primary.withOpacity(0.12) : AppColors.surface3),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: isOwned
+              ? (isSelected ? color.withOpacity(0.5) : AppColors.border)
+              : (canAfford ? AppColors.primary.withOpacity(0.4) : AppColors.border)),
+          ),
+          child: isOwned
+            ? Text(isSelected ? 'Equipped' : 'Equip',
+                style: TextStyle(color: isSelected ? color : AppColors.textSecondary,
+                  fontSize: 10, fontWeight: FontWeight.w700))
+            : isFree
+              ? const Text('FREE', style: TextStyle(color: AppColors.success, fontSize: 10, fontWeight: FontWeight.w800))
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('🪙', style: TextStyle(fontSize: 9)),
+                  const SizedBox(width: 2),
+                  Text('$price', style: TextStyle(
+                    color: canAfford ? AppColors.primary : AppColors.textTertiary,
+                    fontSize: 10, fontWeight: FontWeight.w700)),
+                ]),
+        ),
+      ]),
+    );
+  }
+}
+
+// ─── Purchase Dialog ──────────────────────────────────────────────────────────
+
+void _showPurchaseDialog(BuildContext context, WidgetRef ref, {
+  required String name, required String emoji, required int price,
+  required bool canAfford, required int coins, required VoidCallback onBuy,
+}) {
+  showDialog(
+    context: context,
+    builder: (_) => AlertDialog(
+      backgroundColor: const Color(0xFF161B2E),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text('$emoji $name', style: const TextStyle(color: AppColors.textPrimary, fontSize: 16)),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (!canAfford)
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: AppColors.danger.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.danger.withOpacity(0.3))),
+            child: Row(children: [
+              const Icon(Icons.info_outline, color: AppColors.danger, size: 16),
+              const SizedBox(width: 8),
+              Text('Not enough coins! ($coins / $price)',
+                style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+            ]),
+          )
+        else
+          Text('Purchase for 🪙 $price Zen Coins?',
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 14)),
+        const SizedBox(height: 8),
+        Text('Balance: 🪙 $coins', style: const TextStyle(color: AppColors.gold, fontSize: 12)),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary))),
+        if (canAfford)
+          ElevatedButton(
+            onPressed: () { Navigator.pop(context); onBuy(); },
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+            child: const Text('Buy', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          )
+        else
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold.withOpacity(0.15),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+            child: const Text('🪙 Get Coins', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w700)),
+          ),
+      ],
+    ),
+  );
 }
 
 class _ItemCardSkeleton extends StatelessWidget {
